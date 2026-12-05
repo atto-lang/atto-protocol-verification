@@ -11,10 +11,10 @@ function asyncProduct(left,right,capacity,budget){
   }
  }
  validate(left);validate(right);
- const start=["s","s",[],[]],key=s=>JSON.stringify(s),seen=new Set([key(start)]),todo=[start],deadlocks=[],orphans=[];let complete=0;
+ const start=["s","s",[],[]],key=s=>JSON.stringify(s),seen=new Set([key(start)]),todo=[start],deadlocks=[],orphans=[];let complete=0;const graph=new Map(),terminals=new Set();
  for(let i=0;i<todo.length;i++){
   const state=todo[i],[a,b,ab,ba]=state,x=left[a],y=right[b];
-  if(x.done&&y.done){if(ab.length||ba.length)orphans.push(state);else complete++;continue;}
+  if(x.done&&y.done){graph.set(key(state),new Set());if(ab.length||ba.length)orphans.push(state);else {complete++;terminals.add(key(state));}continue;}
   const next=[];
   for(let role=0;role<2;role++)for(const e of (role===0?x:y).edges){
    const out=role===0?ab:ba,inc=role===0?ba:ab;
@@ -24,24 +24,48 @@ function asyncProduct(left,right,capacity,budget){
    if(e.dir==="send")n[role+2].push(e.msg);else n[3-role].shift();
    next.push(n);
   }
-  if(!next.length)deadlocks.push(state);
+  graph.set(key(state),new Set(next.map(key)));if(!next.length)deadlocks.push(state);
   for(const n of next){const k=key(n);if(!seen.has(k)){if(seen.size===budget)return {status:"unknown",states:seen.size,deadlocks,orphans,complete};seen.add(k);todo.push(n);}}
  }
- return {status:"exhausted",states:seen.size,deadlocks,orphans,complete};
+ return {status:"exhausted",states:seen.size,deadlocks,orphans,complete,progress:classifyProgress(graph,terminals)};
 }
 function protocolTest(){
  const check=(p,m)=>{if(!p)throw Error(m)},e=(dir,msg,to)=>({dir,msg,to}),end={done:true,edges:[]};
  const l={s:{edges:[e("send","a","w")]},w:{edges:[e("receive","b","d")]},d:end},r={s:{edges:[e("receive","a","w")]},w:{edges:[e("send","b","d")]},d:end};
- let z=asyncProduct(l,r,1,100);check(z.status==="exhausted"&&z.complete===1&&!z.deadlocks.length&&!z.orphans.length,"request response");
+ let z=asyncProduct(l,r,1,100);check(z.status==="exhausted"&&z.complete===1&&!z.deadlocks.length&&!z.orphans.length,"request response");check(!z.progress.cannotFinish.length&&!z.progress.notGuaranteed.length,"request response progresses");
  const both={s:{edges:[e("send","a","w")]},w:{edges:[e("send","b","d")]},d:end};
  z=asyncProduct(both,both,1,100);check(z.deadlocks.length>0,"capacity deadlock");
  z=asyncProduct(both,both,2,100);check(z.orphans.length>0&&!z.deadlocks.length,"orphan messages");
  const recv={s:{edges:[e("receive","b","d")]},d:end};
  z=asyncProduct({s:{edges:[e("send","a","d")]},d:end},recv,1,100);check(z.deadlocks.length===1,"FIFO wrong head");
- z=asyncProduct(l,r,1,1);check(z.status==="unknown","budget exhaustion");
+ z=asyncProduct(l,r,1,1);check(z.status==="unknown"&&!Object.hasOwn(z,"progress"),"budget exhaustion");
  const loop={s:{edges:[e("send","a","s"),e("receive","a","s")]}};
- z=asyncProduct(loop,loop,1,100);check(z.status==="exhausted"&&!z.complete,"cyclic exploration is not termination proof");
+ z=asyncProduct(loop,loop,1,100);check(z.status==="exhausted"&&!z.complete&&z.progress.cannotFinish.length===z.states,"cyclic exploration is not termination proof");
  let rejects=0;for(const args of [[l,r,0,100],[{...l,w:{edges:[e("receive","b","missing")]}},r,1,100]])try{asyncProduct(...args)}catch{rejects++}check(rejects===2,"invalid inputs");
  return 8;
 }
 console.log(JSON.stringify({cases:protocolTest(),evidence:'finite_host_model_only'}));
+
+// Graph progress classifier; no fairness assumption or unbounded liveness theorem.
+function classifyProgress(graph,terminals){
+ // All nodes and successors must be present; only call after complete exploration.
+ const reverse=new Map([...graph.keys()].map(k=>[k,new Set()]));
+ for(const [k,ns] of graph)for(const n of ns){if(!reverse.has(n))throw Error("incomplete graph");reverse.get(n).add(k)}
+ const canFinish=new Set(terminals),work=[...terminals];
+ for(const k of terminals)if(!graph.has(k)||graph.get(k).size)throw Error("invalid terminal");
+ for(let i=0;i<work.length;i++)for(const p of reverse.get(work[i]))if(!canFinish.has(p)){canFinish.add(p);work.push(p)}
+ // Least fixed point of universal predecessor: finite successful termination on every maximal path (no fairness assumed).
+ const allFinish=new Set(terminals),todo=[...terminals],remaining=new Map([...graph].map(([k,v])=>[k,v.size]));
+ for(let i=0;i<todo.length;i++)for(const p of reverse.get(todo[i])){remaining.set(p,remaining.get(p)-1);if(remaining.get(p)===0&&!allFinish.has(p)){allFinish.add(p);todo.push(p)}}
+ return {cannotFinish:[...graph.keys()].filter(k=>!canFinish.has(k)).sort(),notGuaranteed:[...graph.keys()].filter(k=>!allFinish.has(k)).sort()};
+}
+function progressTests(){
+ const check=(x,m)=>{if(!x)throw Error(m)},g=o=>new Map(Object.entries(o).map(([k,v])=>[k,new Set(v)]));
+ let r=classifyProgress(g({s:["t"],t:[]}),new Set(["t"]));check(!r.cannotFinish.length&&!r.notGuaranteed.length,"forced completion");
+ r=classifyProgress(g({s:["s","t"],t:[]}),new Set(["t"]));check(!r.cannotFinish.length&&r.notGuaranteed.join()==="s","possible not inevitable");
+ r=classifyProgress(g({s:["u","t"],u:["u"],t:[]}),new Set(["t"]));check(r.cannotFinish.join()==="u"&&r.notGuaranteed.join()==="s,u","closed cycle");
+ r=classifyProgress(g({s:["d"],d:[]}),new Set());check(r.cannotFinish.length===2&&r.notGuaranteed.length===2,"dead end");
+ let reject=false;try{classifyProgress(g({s:["absent"]}),new Set())}catch{reject=true}check(reject,"partial graph rejected");
+ return 5;
+}
+console.log(JSON.stringify({cases:progressTests(),evidence:'finite_host_model_only'}));
