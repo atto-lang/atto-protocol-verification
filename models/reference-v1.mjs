@@ -69,3 +69,33 @@ function progressTests(){
  return 5;
 }
 console.log(JSON.stringify({cases:progressTests(),evidence:'finite_host_model_only'}));
+
+// Independent simple-path oracle: a repeated vertex witnesses a possible infinite
+// path; a non-success sink witnesses failed termination. No fairness assumption.
+function exhaustiveProgressTests() {
+ const check=(ok,m)=>{if(!ok)throw Error(m)};
+ const names=["a","b","c"];let comparisons=0;
+ for(let mask=0;mask<512;mask++){
+  const graph=new Map(names.map((x,i)=>[x,new Set(names.filter((_,j)=>mask&(1<<(3*i+j))))]));
+  const sinks=names.filter(x=>!graph.get(x).size);
+  for(let tmask=0;tmask<(1<<sinks.length);tmask++){
+   const terminals=new Set(sinks.filter((_,i)=>tmask&(1<<i)));
+   function paths(x,ancestors){
+    if(terminals.has(x))return [true,true];
+    if(ancestors.has(x)||!graph.get(x).size)return [false,false];
+    const next=new Set([...ancestors,x]);
+    const results=[...graph.get(x)].map(y=>paths(y,next));
+    return [results.some(r=>r[0]),results.every(r=>r[1])];
+   }
+   const actual=classifyProgress(graph,terminals);
+   for(const x of names){
+    const [some,all]=paths(x,new Set());
+    check(actual.cannotFinish.includes(x)===!some,"possible termination disagreement");
+    check(actual.notGuaranteed.includes(x)===!all,"inevitable termination disagreement");
+    comparisons++;
+   }
+  }
+ }
+ return comparisons;
+}
+console.log(JSON.stringify({progress_graph_comparisons:exhaustiveProgressTests(),evidence:"finite_host_model_only"}));
