@@ -27,7 +27,7 @@ function asyncProduct(left,right,capacity,budget){
   graph.set(key(state),new Set(next.map(key)));if(!next.length)deadlocks.push(state);
   for(const n of next){const k=key(n);if(!seen.has(k)){if(seen.size===budget)return {status:"unknown",states:seen.size,deadlocks,orphans,complete};seen.add(k);todo.push(n);}}
  }
- return {status:"exhausted",states:seen.size,deadlocks,orphans,complete,progress:classifyProgress(graph,terminals)};
+ return {status:"exhausted",states:seen.size,deadlocks,orphans,complete,progress:classifyProgress(graph,terminals),failureWitness:failureWitness(graph,key(start),terminals)};
 }
 function protocolTest(){
  const check=(p,m)=>{if(!p)throw Error(m)},e=(dir,msg,to)=>({dir,msg,to}),end={done:true,edges:[]};
@@ -99,3 +99,40 @@ function exhaustiveProgressTests() {
  return comparisons;
 }
 console.log(JSON.stringify({progress_graph_comparisons:exhaustiveProgressTests(),evidence:"finite_host_model_only"}));
+
+// Failure witness paths in the finite progress graph; no fairness assumption.
+function failureWitness(graph,start,success){
+ // Finite directed graph; returns a shortest unsuccessful sink path or a reachable lasso.
+ if(!(graph instanceof Map)||graph.size>10000||!graph.has(start)||!(success instanceof Set))throw Error("invalid graph");
+ let edgeCount=0;for(const [k,ns] of graph){if(!(ns instanceof Set))throw Error("invalid successors");edgeCount+=ns.size;if(edgeCount>640000)throw Error("edge budget");for(const n of ns)if(!graph.has(n))throw Error("partial graph");if(success.has(k)&&ns.size)throw Error("nonterminal success")}
+ for(const t of success)if(!graph.has(t))throw Error("unknown terminal");
+ const parent=new Map([[start,null]]),queue=[start];
+ const pathTo=k=>{const out=[];while(k!==null){out.push(k);k=parent.get(k)}return out.reverse()};
+ for(let i=0;i<queue.length;i++){const k=queue[i],ns=graph.get(k);if(!ns.size&&!success.has(k))return {kind:"unsuccessful_sink",path:pathTo(k)};for(const n of ns)if(!parent.has(n)){parent.set(n,k);queue.push(n)}}
+ // Iterative DFS detects a back edge to an active vertex; bounded without recursive stack growth.
+ const done=new Set(),active=new Map(),stack=[];
+ const push=k=>{active.set(k,stack.length);stack.push({k,it:graph.get(k).values()})};
+ push(start);
+ while(stack.length){const top=stack[stack.length-1],n=top.it.next();if(n.done){done.add(top.k);active.delete(top.k);stack.pop();continue}
+  if(active.has(n.value)){const j=active.get(n.value),vertices=stack.map(x=>x.k);return {kind:"nonterminating_cycle",prefix:vertices.slice(0,j+1),cycle:[...vertices.slice(j),n.value]}}
+  if(!done.has(n.value))push(n.value)
+ }
+ return {kind:"none"};
+}
+function witnessTests(){
+ const check=(x,m)=>{if(!x)throw Error(m)},g=o=>new Map(Object.entries(o).map(([k,v])=>[k,new Set(v)]));
+ let r=failureWitness(g({s:["t"],t:[]}),"s",new Set(["t"]));check(r.kind==="none","successful");
+ r=failureWitness(g({s:["t","d"],t:[],d:[]}),"s",new Set(["t"]));check(r.kind==="unsuccessful_sink"&&r.path.join()==="s,d","sink path");
+ r=failureWitness(g({s:["a"],a:["b"],b:["a","t"],t:[]}),"s",new Set(["t"]));check(r.kind==="nonterminating_cycle"&&r.prefix.join()==="s,a"&&r.cycle.join()==="a,b,a","lasso");
+ r=failureWitness(g({s:["s","t"],t:[]}),"s",new Set(["t"]));check(r.kind==="nonterminating_cycle"&&r.cycle.join()==="s,s","self-loop");
+ let n=0;const names=["a","b","c"];
+ for(let mask=0;mask<512;mask++){
+ const graph=new Map(names.map((x,i)=>[x,new Set(names.filter((_,j)=>mask&(1<<(3*i+j))))])),sinks=names.filter(x=>!graph.get(x).size);
+ for(let tm=0;tm<(1<<sinks.length);tm++){const terminals=new Set(sinks.filter((_,i)=>tm&(1<<i)));
+ for(const s of names){const w=failureWitness(graph,s,terminals);const expected=classifyProgress(graph,terminals).notGuaranteed.includes(s);check((w.kind!=="none")===expected,"classifier agreement");const valid=p=>p.every((k,i)=>!i||graph.get(p[i-1]).has(k));
+ if(w.kind==="unsuccessful_sink")check(w.path[0]===s&&valid(w.path)&&!graph.get(w.path.at(-1)).size&&!terminals.has(w.path.at(-1)),"valid sink");
+ if(w.kind==="nonterminating_cycle")check(w.prefix[0]===s&&valid(w.prefix)&&valid(w.cycle)&&w.prefix.at(-1)===w.cycle[0]&&w.cycle[0]===w.cycle.at(-1),"valid lasso");n++}
+ }}
+ return {comparisons:n,examples:4};
+}
+console.log(JSON.stringify({cases:witnessTests(),evidence:'finite_host_model_only'}));
