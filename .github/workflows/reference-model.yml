@@ -10,7 +10,7 @@ permissions:
 jobs:
   reference-model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -28,3 +28,18 @@ jobs:
           git rev-parse HEAD HEAD^{tree}
           node --version
           node models/reference-v1.mjs
+          test "$(git rev-parse HEAD:models/affine-fifo-handoff-cancel-v1.mjs)" = "$(git hash-object --no-filters models/affine-fifo-handoff-cancel-v1.mjs)"
+          node models/affine-fifo-handoff-cancel-v1.mjs
+      - name: Check symbolic ownership induction and negative controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/affine-handoff-induction.smt2)" = "$(git hash-object --no-filters models/affine-handoff-induction.smt2)"
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          actual="$(z3 -smt2 models/affine-handoff-induction.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..9}; printf 'sat\n%.0s' {1..4})"
+          test "$actual" = "$expected"
