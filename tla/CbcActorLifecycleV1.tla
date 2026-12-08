@@ -39,9 +39,9 @@ Disjoint == Cardinality(Used) =
             Cardinality(queued)+Cardinality(running)+Cardinality(completed)+Cardinality(cancelled)
 Terminal == life = "terminated" => ~open /\ queued = {} /\ running = {}
 AckSafety == acked \subseteq completed
-Sticky == [](life = "terminated" => life' = "terminated")
-ClosedSticky == [](~open => ~open')
-SettlementSticky == [](completed \subseteq completed' /\ cancelled \subseteq cancelled' /\ acked \subseteq acked')
+Sticky == [][life = "terminated" => life' = "terminated"]_vars
+ClosedSticky == [][~open => ~open']_vars
+SettlementSticky == [][completed \subseteq completed' /\ cancelled \subseteq cancelled' /\ acked \subseteq acked']_vars
 \* Deliberately broken transition for the negative-control configuration.
 BadResurrect == /\ life = "terminated" /\ life' = "live" /\ open' = TRUE
                 /\ UNCHANGED <<queued, running, completed, cancelled, acked>>
