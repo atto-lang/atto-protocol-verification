@@ -383,3 +383,69 @@ function verifySessionIsolation(){
  return {scope:"two live sessions, two ticket ordinals each, single actor and one restart revocation; no fresh session after restart or production runtime proof",reference,controls};
 }
 console.log(JSON.stringify(verifySessionIsolation(),null,2));
+
+// Publication, resource commit and cancellation refinement boundary.
+function verifyMailboxCommitBoundary(){
+  // One command, one actor generation, at most one publication. The resource
+  // effect is monotonic; an admitted command can still finish after cancellation.
+  // The trusted scheduler must check generation before applying the effect.
+  const start={phase:"owned",queued:false,effect:false,outcome:"none",generation:0,successors:0};
+  const events=["prepare","publish","commit","cancel","reply","restart"];
+  const key=JSON.stringify;
+  function step(s,e,m){
+    const n={...s};
+    if(e==="prepare"&&s.phase==="owned"&&s.generation===0)n.phase="prepared";
+    if(e==="publish"&&s.phase==="prepared"&&s.generation===0){
+      n.phase="admitted";n.queued=true;
+    }
+    if(e==="commit"&&s.queued&&(s.generation===0||m==="stale_commit")){
+      n.queued=false;
+      if(m!=="commit_without_effect")n.effect=true;
+      if(s.phase==="admitted")n.phase="committed";
+    }
+    if(e==="cancel"&&["prepared","admitted","committed"].includes(s.phase)){
+      n.outcome=s.phase==="prepared"?"not_admitted":s.phase==="admitted"?"unknown":"committed";
+      if(m==="cancel_claims_not_admitted"&&s.phase==="admitted")n.outcome="not_admitted";
+      if(m==="cancel_undoes_effect")n.effect=false;
+      n.phase="retired";
+    }
+    if(e==="reply"&&(s.phase==="committed"||m==="reply_on_admission"&&s.phase==="admitted")){
+      n.phase="success";n.successors++;
+    }
+    if(e==="restart"&&s.generation===0){
+      n.generation=1;n.phase="retired";
+      if(m!=="stale_commit")n.queued=false;
+    }
+    return n;
+  }
+  function check(s,n,e){
+    if(n.phase==="committed"&&!n.effect)return "commit marker must correspond to resource effect";
+    if(n.outcome==="not_admitted"&&(n.effect||n.queued))return "non-admission cannot conceal published work";
+    if(n.outcome==="committed"&&!n.effect)return "committed cancellation outcome requires effect";
+    if(s.effect&&!n.effect)return "cancellation cannot undo committed effect";
+    if(n.successors>s.successors&&(!s.effect||s.phase!=="committed"||s.generation!==0))return "reply requires correlated committed effect";
+    if(n.successors>1)return "one successor only";
+    if(s.generation!==0&&!s.effect&&n.effect)return "stale generation cannot apply effect";
+    if(s.phase==="retired"&&n.phase!=="retired")return "retired authority cannot reappear";
+    return null;
+  }
+  function explore(m){
+    const seen=new Map([[key(start),[]]]),q=[start],cover=new Set();let edges=0;
+    for(let i=0;i<q.length;i++)for(const e of events){
+      const s=q[i],n=step(s,e,m),trace=[...seen.get(key(s)),e];edges++;
+      const v=check(s,n,e);if(v)return {states:seen.size,edges,violation:v,trace};
+      if(n.outcome==="not_admitted")cover.add("known_no_publication");
+      if(n.outcome==="unknown"&&!n.effect)cover.add("unknown_no_effect_yet");
+      if(n.outcome==="unknown"&&n.effect)cover.add("unknown_later_effect");
+      if(n.outcome==="committed")cover.add("known_committed");
+      if(n.successors===1)cover.add("successful_reply");
+      if(s.queued&&e==="restart"&&!n.queued)cover.add("restart_fences_queued_work");
+      if(!seen.has(key(n))){if(seen.size>=1000)throw Error("state budget");seen.set(key(n),trace);q.push(n);}
+    }
+    return {states:seen.size,edges,violation:null,coverage:[...cover].sort()};
+  }
+  const reference=explore(null),controls=["commit_without_effect","cancel_claims_not_admitted","cancel_undoes_effect","reply_on_admission","stale_commit"].map(m=>({mutant:m,...explore(m)}));
+  if(reference.violation||reference.coverage.length!==6||controls.some(c=>!c.violation))throw Error("model/coverage failure");
+  return {scope:"finite single-command abstract publication/effect/retirement model; atomic commit and epoch-fenced dispatch assumptions, not mailbox implementation proof",reference,controls};
+}
+console.log(JSON.stringify(verifyMailboxCommitBoundary(),null,2));
