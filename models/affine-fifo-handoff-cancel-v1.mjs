@@ -249,3 +249,41 @@ function verifyResourceStateComposition(){
  return {scope:"bounded host composition model; resource bit and protocol state; known failure versus cancellation; no production runtime proof",reference,controls};
 }
 console.log(JSON.stringify(verifyResourceStateComposition(),null,2));
+
+// Compare graph admission fixed points with independent bounded path existence.
+function checkFiniteGraphAdmission(){
+ const n=4, vertices=[0,1,2,3], all=vertices.flatMap(a=>vertices.map(b=>[a,b])).filter(([a])=>a!==3);
+ // Exhaust all 2^12 directed graphs, including self loops, with terminal 3.
+ // Reference uses paths of bounded length 3, independent of fixed-point candidate.
+ function path(edges,from,to){
+  let frontier=new Set([from]);
+  for(let depth=0;depth<n;depth++){
+   if(frontier.has(to))return true;
+   frontier=new Set(edges.filter(([a])=>frontier.has(a)).map(([,b])=>b));
+  }
+  return false;
+ }
+ function candidate(edges,mutant){
+  if(!edges.length)return false;
+  let reachable=new Set([0]),finish=new Set([3]),changed=true;
+  while(changed){
+   changed=false;
+   for(const [a,b] of edges){
+    if(reachable.has(a)&&!reachable.has(b)){reachable.add(b);changed=true;}
+    if(finish.has(b)&&!finish.has(a)){finish.add(a);changed=true;}
+   }
+  }
+  return (mutant==="omit_reachability"||reachable.size===n)&&(mutant==="omit_terminal_path"||finish.size===n);
+ }
+ let accepted=0,rejected=0,checks=0;const controls={omit_reachability:null,omit_terminal_path:null};
+ for(let mask=0;mask<(1<<all.length);mask++){
+  const edges=all.filter((_,i)=>mask&(1<<i));
+  const expected=vertices.every(v=>path(edges,0,v)&&path(edges,v,3));
+  if(candidate(edges,null)!==expected)throw Error("reference discrepancy "+mask);
+  checks++;if(expected)accepted++;else rejected++;
+  for(const m of Object.keys(controls))if(controls[m]===null&&candidate(edges,m)!==expected)controls[m]={mask,edges};
+ }
+ if(!accepted||!rejected||Object.values(controls).some(x=>x===null))throw Error("vacuous coverage");
+ return {scope:"finite graph structure only, four states, fixed initial/terminal, includes self-loops, not liveness or compiler proof",checks,accepted,rejected,controls};
+}
+console.log(JSON.stringify(checkFiniteGraphAdmission(),null,2));
