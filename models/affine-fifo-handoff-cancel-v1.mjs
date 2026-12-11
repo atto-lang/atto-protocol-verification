@@ -287,3 +287,56 @@ function checkFiniteGraphAdmission(){
  return {scope:"finite graph structure only, four states, fixed initial/terminal, includes self-loops, not liveness or compiler proof",checks,accepted,rejected,controls};
 }
 console.log(JSON.stringify(checkFiniteGraphAdmission(),null,2));
+
+// Checked bounded generation/sequence counters; exhaustion fails closed.
+function verifyBoundedCounterExhaustion(){
+ const max=3, start={g:0,t:0,phase:"idle",issued:[],retired:false};
+ const events=[{k:"create"},{k:"issue"},{k:"commit"},{k:"cancel"},{k:"restart"}];
+ for(let g=0;g<=max;g++)for(let t=1;t<=max;t++)events.push({k:"reply",g,t});
+ const key=JSON.stringify;
+ function next(s,e,m){
+  let n={...s,issued:s.issued.slice()};
+  if(s.retired)return n;
+  if(e.k==="create"&&s.phase==="idle")n.phase="owned";
+  if(e.k==="issue"&&s.phase==="owned"){
+   if(s.t===max){if(m==="wrap_ticket"){n.t=1;n.phase="pending";n.issued.push(`${s.g}:1`);}else n.phase="exhausted";}
+   else{n.t++;n.phase="pending";n.issued.push(`${n.g}:${n.t}`);}
+  }
+  if(e.k==="commit"&&s.phase==="pending")n.phase="committed";
+  if(e.k==="reply"&&s.phase==="committed"&&e.t===s.t&&(e.g===s.g||m==="ignore_generation"))n.phase="owned";
+  if(e.k==="cancel"&&["owned","pending","committed"].includes(s.phase))n.phase="aborted";
+  if(e.k==="restart"){
+   if(s.g===max){if(m==="wrap_generation"){n.g=0;n.t=0;n.phase="idle";}else{n.retired=true;n.phase="retired";}}
+   else{n.g++;n.t=0;n.phase="idle";}
+  }
+  return n;
+ }
+ function check(s,n,e){
+  if(n.g<s.g||n.g>max||n.t<0||n.t>max)return "counter monotonicity/bounds";
+  if(new Set(n.issued).size!==n.issued.length)return "identifier uniqueness";
+  if(s.retired&&key(s)!==key(n))return "retirement absorption";
+  if(e.k==="issue"&&s.phase==="owned"&&s.t===max&&!s.retired&&n.phase!=="exhausted")return "ticket exhaustion must deny issuance";
+  if(e.k==="restart"&&s.g===max&&!n.retired)return "generation exhaustion must retire";
+  if(e.k==="reply"&&s.phase==="committed"&&(e.g!==s.g||e.t!==s.t)&&key(s)!==key(n))return "stale reply unchanged";
+  if(n.phase==="owned"&&s.phase!=="owned"&&!(e.k==="create"&&s.phase==="idle")&&!(e.k==="reply"&&s.phase==="committed"&&e.g===s.g&&e.t===s.t))return "no spontaneous authority";
+  return null;
+ }
+ function explore(m){
+  const seen=new Map([[key(start),[]]]),queue=[start],coverage=new Set();let edges=0;
+  for(let i=0;i<queue.length;i++)for(const e of events){
+   const s=queue[i],n=next(s,e,m),trace=[...seen.get(key(s)),e];edges++;
+   const v=check(s,n,e);if(v)return {states:seen.size,edges,violation:v,trace};
+   if(n.phase==="exhausted")coverage.add("ticket_exhaustion");
+   if(n.retired)coverage.add("generation_retirement");
+   if(e.k==="reply"&&s.phase==="committed"&&e.g<s.g&&e.t===s.t&&key(s)===key(n))coverage.add("old_generation_same_ticket");
+   if(e.k==="reply"&&s.phase==="committed"&&e.g===s.g&&e.t===s.t&&n.phase==="owned")coverage.add("valid_reply");
+   if(!seen.has(key(n))){if(seen.size>=100000)throw Error("state budget exhausted");seen.set(key(n),trace);queue.push(n);}
+  }
+  return {states:seen.size,edges,violation:null,coverage:[...coverage].sort()};
+ }
+ const ref=explore(null);if(ref.violation||ref.coverage.length!==4)throw Error("reference or coverage failed");
+ const controls=["wrap_ticket","wrap_generation","ignore_generation"].map(m=>({mutant:m,...explore(m)}));
+ if(controls.some(x=>!x.violation))throw Error("undetected mutation");
+ return {scope:"finite abstract two-bit counters, one slot, four incarnations, no runtime or unbounded proof",reference:ref,controls};
+}
+console.log(JSON.stringify(verifyBoundedCounterExhaustion(),null,2));
