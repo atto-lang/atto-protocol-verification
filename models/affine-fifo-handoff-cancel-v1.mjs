@@ -116,3 +116,75 @@ function verifySessionCompletion(){
  return {scope:"finite atomic host model; two unary steps; one restart; no guest, network or unbounded liveness proof",reference,controls};
 }
 console.log(JSON.stringify(verifySessionCompletion(),null,2));
+
+// Explicit fresh session after restart; actor commit and client authority are separate.
+function verifyIncarnationRefinement(){
+ // Finite actor/session oracle: two incarnations; explicitly fresh session;
+ // Open, up to two Reads, Close. Ticket ordinal reused across incarnations.
+ const assert=(p,m)=>{if(!p)throw Error(m)}, key=s=>JSON.stringify(s);
+ const start={g:0,phase:"idle",client:"none",actor:"none",ticket:0,msg:"none",reads:0,uncertain:false,retired:0};
+ const next={OpenFile:"Opened",ReadFile:"Opened",CloseFile:"Closed"};
+ const reply={OpenFile:"OpenResult",ReadFile:"ReadResult",CloseFile:"CloseResult"};
+ const legal=(s,m)=>(s.client==="Unopened"&&m==="OpenFile")||(s.client==="Opened"&&(m==="CloseFile"||m==="ReadFile"&&s.reads<2));
+ const actions=[{k:"create"},{k:"restart"},{k:"admit"},{k:"commit"},{k:"cancel"},{k:"complete"}];
+ for(const m of Object.keys(next))actions.push({k:"begin",m});
+ for(let g=0;g<2;g++)for(let t=1;t<=4;t++)for(const r of Object.values(reply))actions.push({k:"reply",g,t,r});
+ function step(s,a,mutant){
+  const n={...s};
+  switch(a.k){
+   case "create":if(s.phase==="idle"){n.phase="owned";n.client=n.actor="Unopened";}break;
+   case "restart":if(s.g===0){n.g=1;n.retired=s.phase==="idle"?0:1;n.phase=mutant==="implicit_restart_authority"?"owned":"idle";n.client=n.actor=mutant==="implicit_restart_authority"?"Unopened":"none";n.ticket=0;n.msg="none";n.reads=0;n.uncertain=false;}break;
+   case "begin":if(s.phase==="owned"&&legal(s,a.m)){n.phase="prepared";n.ticket++;n.msg=a.m;}break;
+   case "admit":if(s.phase==="prepared")n.phase="admitted";break;
+   case "commit":if(s.phase==="admitted"){n.phase="committed";n.actor=next[s.msg];}break;
+   case "reply":{
+    const validGen=a.g===s.g||mutant==="ignore_generation";
+    const validTicket=a.t===s.ticket||mutant==="ignore_ticket";
+    const validReply=a.r===reply[s.msg]||mutant==="ignore_nominal_reply";
+    if((s.phase==="committed"||mutant==="reply_before_commit"&&s.phase==="admitted")&&validGen&&validTicket&&validReply){
+     n.phase="owned";n.client=next[s.msg];n.reads+=Number(s.msg==="ReadFile");n.msg="none";
+    }break;
+   }
+   case "cancel":if(["owned","prepared","admitted","committed"].includes(s.phase)){n.phase=mutant==="resurrect_on_cancel"?"owned":"aborted";n.uncertain=["admitted","committed"].includes(s.phase);n.msg="none";}break;
+   case "complete":if(s.phase==="owned"&&(s.client==="Closed"||mutant==="complete_early"))n.phase="completed";break;
+  }
+  return n;
+ }
+ function check(s,n,a){
+  if(n.g!==s.g){
+   if(a.k!=="restart"||n.phase!=="idle"||n.client!=="none"||n.actor!=="none"||n.ticket!==0)return "restart revokes; fresh session must be explicit";
+  }else{
+   if(["aborted","completed"].includes(s.phase)&&key(s)!==key(n))return "terminal state absorption";
+   if(n.phase==="owned"&&s.phase!=="owned"){
+    if(s.phase==="idle"){if(a.k!=="create")return "explicit fresh session required";}
+    else if(s.phase!=="committed"||a.k!=="reply"||a.g!==s.g||a.t!==s.ticket||a.r!==reply[s.msg])return "only correlated committed nominal reply grants authority";
+   }
+   if(n.actor!==s.actor&&!(a.k==="create"&&s.phase==="idle")&&!(a.k==="commit"&&s.phase==="admitted"&&n.actor===next[s.msg]))return "actor transition only on commit";
+   if(a.k==="cancel"&&["owned","prepared","admitted","committed"].includes(s.phase)&&n.phase!=="aborted")return "cancellation retires authority";
+   if(a.k==="cancel"&&["admitted","committed"].includes(s.phase)&&!n.uncertain)return "ambiguous outcome remains uncertain";
+  }
+  if(n.phase==="owned"&&n.client!==n.actor)return "owned client state matches committed actor state";
+  if(n.phase==="completed"&&(n.client!=="Closed"||n.actor!=="Closed"))return "completion requires committed close";
+  if(n.ticket<0||n.ticket>4||n.reads<0||n.reads>2)return "bounded pilot";
+  return null;
+ }
+ function explore(mutant){
+  const seen=new Map([[key(start),[]]]),work=[start],coverage=new Set();let edges=0;
+  for(let i=0;i<work.length;i++)for(const a of actions){
+   const s=work[i],n=step(s,a,mutant),trace=[...seen.get(key(s)),a];edges++;
+   const violation=check(s,n,a);if(violation)return {states:seen.size,edges,violation,trace};
+   if(n.phase==="completed"&&n.reads===2)coverage.add("two_reads_then_close");
+   if(n.g===1&&n.phase==="completed"&&n.retired)coverage.add("fresh_generation_completion");
+   if(n.phase==="aborted"&&n.uncertain)coverage.add("uncertain_abort");
+   if(a.k==="reply"&&s.phase==="committed"&&s.g===1&&a.g===0&&a.t===s.ticket&&a.r===reply[s.msg]&&key(s)===key(n))coverage.add("stale_generation_same_ordinal");
+   if(a.k==="reply"&&s.phase==="committed"&&a.g===s.g&&a.t<s.ticket&&a.r===reply[s.msg]&&key(s)===key(n))coverage.add("stale_ticket_same_generation");
+   if(!seen.has(key(n))){if(seen.size>=10000)throw Error("unknown: state budget exhausted");seen.set(key(n),trace);work.push(n);}
+  }
+  return {states:seen.size,edges,violation:null,coverage:[...coverage].sort()};
+ }
+ const reference=explore(null);assert(!reference.violation,"reference invariant failed");assert(reference.coverage.length===5,"vacuous coverage");
+ const controls=["ignore_generation","ignore_ticket","ignore_nominal_reply","reply_before_commit","resurrect_on_cancel","complete_early","implicit_restart_authority"].map(mutant=>({mutant,...explore(mutant)}));
+ for(const c of controls)assert(c.violation,"undetected mutant "+c.mutant);
+ return {scope:"finite host oracle, two incarnations, up to two reads per session, one explicit fresh session after restart; no runtime/liveness proof",reference,controls};
+}
+console.log(JSON.stringify(verifyIncarnationRefinement(),null,2));
