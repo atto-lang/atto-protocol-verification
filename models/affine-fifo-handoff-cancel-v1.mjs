@@ -340,3 +340,46 @@ function verifyBoundedCounterExhaustion(){
  return {scope:"finite abstract two-bit counters, one slot, four incarnations, no runtime or unbounded proof",reference:ref,controls};
 }
 console.log(JSON.stringify(verifyBoundedCounterExhaustion(),null,2));
+
+// Distinct sessions may have equal ticket ordinals; correlation is session-local.
+function verifySessionIsolation(){
+ const start={slots:[{phase:"owned",ordinal:0},{phase:"owned",ordinal:0}],g:0};
+ const events=[];
+ for(let s=0;s<2;s++){for(const k of ["issue","commit","cancel"])events.push({k,s});for(let target=0;target<2;target++)for(let g=0;g<2;g++)for(let t=1;t<=2;t++)events.push({k:"reply",s,target,g,t});}
+ events.push({k:"restart"});
+ const key=JSON.stringify;
+ function step(s,e,m){
+  const n={g:s.g,slots:s.slots.map(x=>({...x}))};
+  if(e.k==="restart"){if(s.g===0){n.g=1;n.slots.forEach(x=>{x.phase="aborted";});}return n;}
+  const a=s.slots[e.s],b=n.slots[e.s];
+  if(e.k==="issue"&&a.phase==="owned"&&a.ordinal<2){b.ordinal++;b.phase="pending";}
+  if(e.k==="commit"&&a.phase==="pending")b.phase="committed";
+  if(e.k==="cancel"&&["owned","pending","committed"].includes(a.phase))b.phase="aborted";
+  if(e.k==="reply"&&a.phase==="committed"&&e.g===s.g&&e.t===a.ordinal&&(e.target===e.s||m==="ignore_session")){b.phase="owned";if(m==="settle_other"&&s.slots[1-e.s].phase==="committed")n.slots[1-e.s].phase="owned";}
+  return n;
+ }
+ function check(s,n,e){
+  if(e.k==="restart"){if(s.g===0&&(n.g!==1||n.slots.some(x=>x.phase!=="aborted")))return "restart revocation";return null;}
+  if(key(s.slots[1-e.s])!==key(n.slots[1-e.s]))return "unrelated endpoint mutated";
+  const a=s.slots[e.s],b=n.slots[e.s];
+  if(a.phase==="aborted"&&key(a)!==key(b))return "retired endpoint resurrection";
+  if(e.k==="reply"&&(e.target!==e.s||e.g!==s.g||e.t!==a.ordinal||a.phase!=="committed")&&key(a)!==key(b))return "wrong correlation settled";
+  if(b.phase==="owned"&&a.phase!=="owned"&&!(e.k==="reply"&&a.phase==="committed"&&e.target===e.s&&e.g===s.g&&e.t===a.ordinal))return "authority without matching reply";
+  return null;
+ }
+ function explore(m){
+  const seen=new Map([[key(start),[]]]),queue=[start],coverage=new Set();let edges=0;
+  for(let i=0;i<queue.length;i++)for(const e of events){const s=queue[i],n=step(s,e,m),trace=[...seen.get(key(s)),e];edges++;const v=check(s,n,e);if(v)return {states:seen.size,edges,violation:v,trace};
+   if(s.slots.every(x=>x.phase==="committed")&&s.slots[0].ordinal===s.slots[1].ordinal)coverage.add("two_committed_same_ordinal");
+   if(e.k==="reply"&&e.target!==e.s&&s.slots[e.s].phase==="committed"&&e.g===s.g&&e.t===s.slots[e.s].ordinal&&key(s)===key(n))coverage.add("cross_session_rejected");
+   if(e.k==="reply"&&e.target===e.s&&s.slots[e.s].phase==="committed"&&n.slots[e.s].phase==="owned"&&s.slots[1-e.s].phase==="committed")coverage.add("independent_settlement");
+   if(n.g===1&&n.slots.every(x=>x.phase==="aborted"))coverage.add("restart_revokes_both");
+   if(!seen.has(key(n))){if(seen.size>=10000)throw Error("budget");seen.set(key(n),trace);queue.push(n);}
+  }
+  return {states:seen.size,edges,violation:null,coverage:[...coverage].sort()};
+ }
+ const reference=explore(null),controls=["ignore_session","settle_other"].map(m=>({mutant:m,...explore(m)}));
+ if(reference.violation||reference.coverage.length!==4||controls.some(c=>!c.violation))throw Error("model/coverage failed");
+ return {scope:"two live sessions, two ticket ordinals each, single actor and one restart revocation; no fresh session after restart or production runtime proof",reference,controls};
+}
+console.log(JSON.stringify(verifySessionIsolation(),null,2));
