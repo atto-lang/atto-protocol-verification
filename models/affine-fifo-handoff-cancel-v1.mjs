@@ -188,3 +188,64 @@ function verifyIncarnationRefinement(){
  return {scope:"finite host oracle, two incarnations, up to two reads per session, one explicit fresh session after restart; no runtime/liveness proof",reference,controls};
 }
 console.log(JSON.stringify(verifyIncarnationRefinement(),null,2));
+
+// State invariant composition: known operation failure differs from cancellation.
+function verifyResourceStateComposition(){
+ const assert=(p,m)=>{if(!p)throw Error(m)}, key=s=>JSON.stringify(s);
+ // A closed finite FileSession with a resource bit and two reads. A failed
+ // open is known uncommitted, not a timeout; it can leave state unchanged.
+ // Abstract events are atomic. No OS file calls, scheduling or implementation proof.
+ const start={state:"Unopened",file:false,reads:0,phase:"owned",op:"none",remaining:2,result:"none",revision:0};
+ const events=["begin_open","begin_read","begin_close","admit","commit_ok","commit_err","reply","cancel","complete"];
+ function transition(s,e,m){
+  const n={...s};
+  if(e.startsWith("begin_")&&s.phase==="owned"){
+   const op=e.slice(6);
+   if((op==="open"&&s.state==="Unopened"&&s.remaining>0)||(op==="read"&&s.state==="Opened"&&s.reads<2)||(op==="close"&&s.state==="Opened")){
+    n.phase="prepared";n.op=op;n.result="none";
+   }
+  }else if(e==="admit"&&s.phase==="prepared")n.phase="admitted";
+  else if(e==="commit_ok"&&s.phase==="admitted"){
+   n.phase="committed";n.result="Ok";n.revision++;
+   if(s.op==="open"){n.state="Opened";if(m!=="omit_open_resource")n.file=true;n.remaining--;}
+   else if(s.op==="read"){n.reads++;if(m==="read_changes_state")n.state="Closed";}
+   else if(s.op==="close"){n.state="Closed";if(m!=="omit_close_resource")n.file=false;}
+  }else if(e==="commit_err"&&s.phase==="admitted"&&s.op==="open"){
+   n.phase="committed";n.result="Err";n.remaining--;
+   if(m==="failed_open_changes_state")n.state="Opened";
+  }else if(e==="reply"&&s.phase==="committed"){n.phase="owned";n.op="none";}
+  else if(e==="cancel"&&["owned","prepared","admitted","committed"].includes(s.phase)){n.phase="aborted";n.op="none";if(m==="cancel_rolls_back_commit"){n.state="Unopened";n.file=false;}}
+  else if(e==="complete"&&s.phase==="owned"&&s.state==="Closed")n.phase="completed";
+  return n;
+ }
+ function check(s,n,e){
+  if(n.file!==(n.state==="Opened"))return "protocol state agrees with resource invariant";
+  if(n.reads<0||n.reads>2||n.remaining<0||n.remaining>2||n.revision<0||n.revision>4)return "bounded resource accounting";
+  if(e==="commit_err"&&s.phase==="admitted"&&s.op==="open"&&(n.state!==s.state||n.file!==s.file||n.revision!==s.revision))return "known failure must not commit state";
+  if(e==="commit_ok"&&s.phase==="admitted"&&s.op==="read"&&n.state!==s.state)return "read preserves Opened state";
+  if(e==="cancel"&&(n.state!==s.state||n.file!==s.file||n.revision!==s.revision))return "cancellation does not undo committed resource state";
+  if(e!=="commit_ok"&&(n.state!==s.state||n.file!==s.file||n.revision!==s.revision))return "commit is exclusive resource transition";
+  if(["completed","aborted"].includes(s.phase)&&key(s)!==key(n))return "terminal absorption";
+  if(n.phase==="completed"&&(n.state!=="Closed"||n.file))return "complete only after close";
+  return null;
+ }
+ function explore(mutant){
+  const seen=new Map([[key(start),[]]]),work=[start],coverage=new Set();let edges=0;
+  for(let i=0;i<work.length;i++)for(const e of events){
+   const s=work[i],n=transition(s,e,mutant),trace=[...seen.get(key(s)),e];edges++;
+   const violation=check(s,n,e);if(violation)return {states:seen.size,edges,violation,trace};
+   if(n.phase==="completed"&&n.reads===2)coverage.add("open_read_read_close");
+   if(n.phase==="owned"&&n.state==="Unopened"&&n.result==="Err")coverage.add("known_open_error");
+   if(n.phase==="owned"&&n.state==="Opened"&&n.remaining===0)coverage.add("retry_success");
+   if(n.phase==="aborted"&&n.state==="Opened"&&n.file)coverage.add("cancel_preserves_committed_open");
+   if(n.phase==="aborted"&&n.state==="Closed"&&!n.file)coverage.add("cancel_preserves_committed_close");
+   if(!seen.has(key(n))){if(seen.size>=10000)throw Error("budget exhausted");seen.set(key(n),trace);work.push(n);}
+  }
+  return {states:seen.size,edges,violation:null,coverage:[...coverage].sort()};
+ }
+ const reference=explore(null);assert(reference.violation===null,"reference violation");assert(reference.coverage.length===5,"vacuous model");
+ const controls=["omit_open_resource","omit_close_resource","read_changes_state","failed_open_changes_state","cancel_rolls_back_commit"].map(mutant=>({mutant,...explore(mutant)}));
+ for(const c of controls)assert(c.violation,"undetected mutant "+c.mutant);
+ return {scope:"bounded host composition model; resource bit and protocol state; known failure versus cancellation; no production runtime proof",reference,controls};
+}
+console.log(JSON.stringify(verifyResourceStateComposition(),null,2));
