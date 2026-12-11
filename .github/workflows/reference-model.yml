@@ -56,3 +56,11 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD:models/fifo-trace-check.mjs)" = "$(git hash-object --no-filters models/fifo-trace-check.mjs)"
           node models/fifo-trace-check.mjs
+      - name: Check symbolic cancellation outcomes and witnesses
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/par-cancel-outcome-v1.smt2)" = "$(git hash-object --no-filters models/par-cancel-outcome-v1.smt2)"
+          actual="$(z3 -smt2 models/par-cancel-outcome-v1.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..4}; printf 'sat\n%.0s' {1..4})"
+          test "$actual" = "$expected"
