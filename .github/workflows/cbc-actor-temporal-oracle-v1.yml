@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/cbc-actor-temporal-oracle-v1.mjs'
       - 'tests/cbc-actor-temporal-oracle-v1.test.mjs'
+      - 'models/actor-lifecycle-rank.smt2'
       - '.github/workflows/cbc-actor-temporal-oracle-v1.yml'
 permissions:
   contents: read
@@ -28,3 +29,16 @@ jobs:
           node --version
           node --test tests/cbc-actor-temporal-oracle-v1.test.mjs
           echo ATTO_TLC_NOT_EXECUTED
+      - name: Prove symbolic lifecycle rank for arbitrary finite ticket counts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/actor-lifecycle-rank.smt2)" = "$(git hash-object --no-filters models/actor-lifecycle-rank.smt2)"
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          actual="$(z3 -smt2 models/actor-lifecycle-rank.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..10})"
+          test "$actual" = "$expected"
