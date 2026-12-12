@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/external-debt-rank-v1.smt2'
+      - 'models/shared-debt-rank-v1.smt2'
       - '.github/workflows/external-debt-rank-v1.yml'
 permissions:
   contents: read
@@ -31,4 +32,13 @@ jobs:
           actual="$(z3 -smt2 "$path")"
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..10})"
+          test "$actual" = "$expected"
+      - name: Check shared-capacity dynamic admission proof
+        run: |
+          set -euo pipefail
+          path=models/shared-debt-rank-v1.smt2
+          test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          actual="$(z3 -smt2 "$path")"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..11})"
           test "$actual" = "$expected"
