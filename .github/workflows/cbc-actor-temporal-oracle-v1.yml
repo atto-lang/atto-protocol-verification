@@ -1,0 +1,30 @@
+name: Exact actor temporal oracle
+on:
+  pull_request:
+    paths:
+      - 'models/cbc-actor-temporal-oracle-v1.mjs'
+      - 'tests/cbc-actor-temporal-oracle-v1.test.mjs'
+      - '.github/workflows/cbc-actor-temporal-oracle-v1.yml'
+permissions:
+  contents: read
+jobs:
+  finite-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and run finite oracle
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          for path in models/cbc-actor-temporal-oracle-v1.mjs tests/cbc-actor-temporal-oracle-v1.test.mjs; do
+            test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          done
+          node --version
+          node --test tests/cbc-actor-temporal-oracle-v1.test.mjs
+          echo ATTO_TLC_NOT_EXECUTED

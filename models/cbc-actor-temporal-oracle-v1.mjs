@@ -6,6 +6,9 @@ export function explore(ticketCount, mutant='none') {
   const key=s=>JSON.stringify(s);
   const seen=new Set([key(initial)]), queue=[initial]; let transitions=0;
   const violations=new Set();
+  // Rank bounds non-stuttering transitions, not elapsed time or fairness.
+  const rank=s=>Number(s.live)+Number(s.open)+s.tickets.reduce((sum,t)=>sum+[4,3,2,1,0,0][t],0);
+  const initialRank=rank(initial); let sinks=0;
   for(let i=0;i<queue.length;i++){
     const s=queue[i];
     if(!s.live&&(s.open||s.tickets.some(t=>t===1||t===2)))violations.add('terminal');
@@ -24,8 +27,13 @@ export function explore(ticketCount, mutant='none') {
       if(a===3||mutant==='duplicate-ack'&&a===5)change('ack',5);
       if(mutant==='cancel-resurrect'&&a===4&&s.live)change('start',2);
     }
+    if(candidates.length===0){
+      sinks++;
+      if(s.live||s.open||s.tickets.some(t=>t===1||t===2||t===3))violations.add('unsettled-sink');
+    }
     for(const {event,t,next} of candidates){
       transitions++;
+      if(rank(next)>=rank(s))violations.add('nondecreasing-rank');
       if(!s.live&&next.live)violations.add('sticky-life');
       if(!s.open&&next.open)violations.add('sticky-closure');
       if(event==='submit'&&(!s.live||!s.open||s.tickets[t]!==0))violations.add('admission');
@@ -38,5 +46,5 @@ export function explore(ticketCount, mutant='none') {
       const k=key(next);if(!seen.has(k)){seen.add(k);queue.push(next);}
     }
   }
-  return {ticketCount,mutant,states:seen.size,transitions,violations:[...violations].sort()};
+  return {ticketCount,mutant,states:seen.size,transitions,sinks,initialRank,violations:[...violations].sort()};
 }
