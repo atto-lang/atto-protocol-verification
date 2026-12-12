@@ -120,3 +120,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..9})"
           test "$actual" = "$expected"
+      - name: Prove multi-session issuance history
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/multi-session-history.smt2)" = "$(git hash-object --no-filters models/multi-session-history.smt2)"
+          actual="$(z3 -smt2 models/multi-session-history.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..9}; printf 'sat\n%.0s' {1..11})"
+          test "$actual" = "$expected"
