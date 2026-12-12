@@ -80,3 +80,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..9})"
           test "$actual" = "$expected"
+      - name: Prove protocol ordinal admission boundaries
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/ordinal-admission.smt2)" = "$(git hash-object --no-filters models/ordinal-admission.smt2)"
+          actual="$(z3 -smt2 models/ordinal-admission.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..8})"
+          test "$actual" = "$expected"
