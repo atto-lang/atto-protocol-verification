@@ -128,3 +128,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..9}; printf 'sat\n%.0s' {1..11})"
           test "$actual" = "$expected"
+      - name: Prove per-generation capacity accounting
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/session-capacity-accounting.smt2)" = "$(git hash-object --no-filters models/session-capacity-accounting.smt2)"
+          actual="$(z3 -smt2 models/session-capacity-accounting.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..16})"
+          test "$actual" = "$expected"
