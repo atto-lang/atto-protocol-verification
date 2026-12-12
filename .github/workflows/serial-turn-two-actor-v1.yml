@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/serial-turn-two-actor-v1.mjs'
+      - 'models/serial-turn-rank-v1.smt2'
       - '.github/workflows/serial-turn-two-actor-v1.yml'
 permissions:
   contents: read
@@ -25,3 +26,17 @@ jobs:
           test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
           node --version
           node "$path"
+      - name: Check inductive rank and counterexample obligations
+        run: |
+          set -euo pipefail
+          path=models/serial-turn-rank-v1.smt2
+          test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          actual="$(z3 -smt2 "$path")"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..4}; printf 'sat\n%.0s' {1..14})"
+          test "$actual" = "$expected"
