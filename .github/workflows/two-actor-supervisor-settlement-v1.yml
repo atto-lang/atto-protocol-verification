@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/two-actor-supervisor-settlement-v1.mjs'
+      - 'models/two-frame-trace-refinement-v1.mjs'
       - '.github/workflows/two-actor-supervisor-settlement-v1.yml'
 permissions:
   contents: read
@@ -22,5 +23,11 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           path=models/two-actor-supervisor-settlement-v1.mjs
+          test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          node "$path"
+      - name: Execute bounded callback trace refinement proof
+        run: |
+          set -euo pipefail
+          path=models/two-frame-trace-refinement-v1.mjs
           test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
           node "$path"
