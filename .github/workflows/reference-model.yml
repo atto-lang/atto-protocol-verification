@@ -64,3 +64,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..4}; printf 'sat\n%.0s' {1..4})"
           test "$actual" = "$expected"
+      - name: Prove aggregate settlement rank and completion
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/affine-settlement-rank.smt2)" = "$(git hash-object --no-filters models/affine-settlement-rank.smt2)"
+          actual="$(z3 -smt2 models/affine-settlement-rank.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..9})"
+          test "$actual" = "$expected"
