@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/two-actor-supervisor-settlement-v1.mjs'
       - 'models/two-frame-trace-refinement-v1.mjs'
+      - 'models/two-actor-external-debt-v1.mjs'
       - '.github/workflows/two-actor-supervisor-settlement-v1.yml'
 permissions:
   contents: read
@@ -29,5 +30,11 @@ jobs:
         run: |
           set -euo pipefail
           path=models/two-frame-trace-refinement-v1.mjs
+          test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          node "$path"
+      - name: Verify composed external-owner debt and negative controls
+        run: |
+          set -euo pipefail
+          path=models/two-actor-external-debt-v1.mjs
           test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
           node "$path"
