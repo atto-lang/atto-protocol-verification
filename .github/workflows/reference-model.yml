@@ -152,3 +152,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..8}; printf 'sat\n%.0s' {1..6})"
           test "$actual" = "$expected"
+      - name: Prove open and restart ordering
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/open-restart-order.smt2)" = "$(git hash-object --no-filters models/open-restart-order.smt2)"
+          actual="$(z3 -smt2 models/open-restart-order.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..6})"
+          test "$actual" = "$expected"
