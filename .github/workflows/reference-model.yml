@@ -136,3 +136,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..16})"
           test "$actual" = "$expected"
+      - name: Prove restart and capacity composition
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/restart-capacity.smt2)" = "$(git hash-object --no-filters models/restart-capacity.smt2)"
+          actual="$(z3 -smt2 models/restart-capacity.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..9}; printf 'sat\n%.0s' {1..10})"
+          test "$actual" = "$expected"
