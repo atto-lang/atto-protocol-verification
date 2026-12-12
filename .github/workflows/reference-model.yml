@@ -72,3 +72,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..9})"
           test "$actual" = "$expected"
+      - name: Prove constructive quiescent settlement
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/settlement-drain.smt2)" = "$(git hash-object --no-filters models/settlement-drain.smt2)"
+          actual="$(z3 -smt2 models/settlement-drain.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..6}; printf 'sat\n%.0s' {1..9})"
+          test "$actual" = "$expected"
