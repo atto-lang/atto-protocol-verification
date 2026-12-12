@@ -96,3 +96,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..7})"
           test "$actual" = "$expected"
+      - name: Prove atomic session settlement interleaving laws
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/session-interleaving.smt2)" = "$(git hash-object --no-filters models/session-interleaving.smt2)"
+          actual="$(z3 -smt2 models/session-interleaving.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..5})"
+          test "$actual" = "$expected"
