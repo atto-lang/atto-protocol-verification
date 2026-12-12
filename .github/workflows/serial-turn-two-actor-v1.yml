@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/serial-turn-two-actor-v1.mjs'
       - 'models/serial-turn-rank-v1.smt2'
+      - 'models/serial-turn-generation-epoch-v1.mjs'
       - '.github/workflows/serial-turn-two-actor-v1.yml'
 permissions:
   contents: read
@@ -40,3 +41,9 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..4}; printf 'sat\n%.0s' {1..14})"
           test "$actual" = "$expected"
+      - name: Verify repeated suspension and generation callback model
+        run: |
+          set -euo pipefail
+          path=models/serial-turn-generation-epoch-v1.mjs
+          test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          node "$path"
