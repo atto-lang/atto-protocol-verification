@@ -88,3 +88,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..8})"
           test "$actual" = "$expected"
+      - name: Prove source-plan session frame and correlation laws
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/session-site-frame.smt2)" = "$(git hash-object --no-filters models/session-site-frame.smt2)"
+          actual="$(z3 -smt2 models/session-site-frame.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..7})"
+          test "$actual" = "$expected"
