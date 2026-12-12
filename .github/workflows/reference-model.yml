@@ -144,3 +144,11 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\n%.0s' {1..9}; printf 'sat\n%.0s' {1..10})"
           test "$actual" = "$expected"
+      - name: Prove capacity operation ordering
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/capacity-two-operation.smt2)" = "$(git hash-object --no-filters models/capacity-two-operation.smt2)"
+          actual="$(z3 -smt2 models/capacity-two-operation.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..8}; printf 'sat\n%.0s' {1..6})"
+          test "$actual" = "$expected"
