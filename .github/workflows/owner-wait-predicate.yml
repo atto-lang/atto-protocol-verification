@@ -19,7 +19,7 @@ jobs:
       - run: |
           set -euo pipefail
           git rev-parse HEAD HEAD^{tree}
-          test "$(git hash-object --no-filters models/owner-wait-predicate.smt2)" = 5aff68ab4a0e62a7a497664cc3818c4d36e739ec
+          test "$(git hash-object --no-filters models/owner-wait-predicate.smt2)" = b203f80ed0aaf30d34cb7db12744e6cd580b0333
           if ! command -v z3 >/dev/null; then sudo apt-get update && sudo apt-get install -y --no-install-recommends z3; fi
           z3 --version
           timeout 60 z3 -smt2 models/owner-wait-predicate.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"

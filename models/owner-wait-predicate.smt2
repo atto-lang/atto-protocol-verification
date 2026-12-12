@@ -26,9 +26,9 @@
 (define-fun sn () Bool (or sealed (= op 3)))
 (define-fun pn () Bool (ite (= op 0) true (ite (or (= op 4) (= op 5) (= op 6)) false parked)))
 (define-fun dn () Bool (ite (= op 4) false (or debt (and parked (or (= op 1) (= op 2) (= op 3))))))
-(assert (inv q live sealed parked debt))
 ; 1 initial state invariant
 (push) (assert (= q 0)) (assert (= live 0)) (assert (not sealed)) (assert (not parked)) (assert (not debt)) (assert (not (inv q live sealed parked debt))) (check-sat) (pop)
+(assert (inv q live sealed parked debt))
 ; 2 inductive invariant
 (push) (assert legal) (assert (not (inv qn ln sn pn dn))) (check-sat) (pop)
 ; 3 cannot register waiter against already-true predicate
