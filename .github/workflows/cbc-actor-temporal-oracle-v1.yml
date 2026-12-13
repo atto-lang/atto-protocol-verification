@@ -59,5 +59,5 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/mutant"
           test "$rc" -ne 0
-          grep -E 'Temporal properties were violated|Temporal property .* is violated' "$RUNNER_TEMP/mutant"
+          grep -F 'Error: Action property Sticky is violated.' "$RUNNER_TEMP/mutant"
           echo TLC_LIFECYCLE_AND_RESURRECTION_CONTROL_PASS
