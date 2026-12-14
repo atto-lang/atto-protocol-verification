@@ -2,6 +2,7 @@ name: Physical ticket serial bounds (MODEL_ONLY)
 on:
   pull_request:
     paths:
+      - 'models/physical-receipt-two-slot-v1.smt2'
       - 'models/physical-ticket-serial-v1.smt2'
       - '.github/workflows/physical-ticket-serial-v1.yml'
   workflow_dispatch:
@@ -30,4 +31,16 @@ jobs:
           { for i in {1..9}; do echo unsat; done; for i in {1..8}; do echo sat; done; } > "$RUNNER_TEMP/physical.expected"
           diff -u "$RUNNER_TEMP/physical.expected" "$RUNNER_TEMP/physical.actual"
           cat "$RUNNER_TEMP/physical.actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Verify two-slot receipt identity and independent debt product
+        run: |
+          set -euo pipefail
+          model=models/physical-receipt-two-slot-v1.smt2
+          test "$(git hash-object --no-filters "$model")" = "$(git rev-parse "HEAD:$model")"
+          timeout 30 z3 -smt2 "$model" > "$RUNNER_TEMP/product.actual" 2> "$RUNNER_TEMP/product.stderr"
+          test ! -s "$RUNNER_TEMP/product.stderr"
+          { for i in {1..12}; do echo unsat; done; for i in {1..10}; do echo sat; done; } > "$RUNNER_TEMP/product.expected"
+          diff -u "$RUNNER_TEMP/product.expected" "$RUNNER_TEMP/product.actual"
+          cat "$RUNNER_TEMP/product.actual"
           test -z "$(git status --porcelain --untracked-files=all)"
