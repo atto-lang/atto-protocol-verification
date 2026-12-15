@@ -1,6 +1,8 @@
 ; Abstract multi-slot issuance history, pointwise induction over arbitrary IDs.
 ; No capacity, mailbox, allocation identity or scheduler refinement claim.
-(set-logic QF_AUFLIA)
+; Z3 4.8.12 restricts its constant-array extension under QF_AUFLIA.
+; ALL retains the same quantifier-free formula and constant-array semantics.
+(set-logic ALL)
 (declare-const limit Int)
 (declare-const g Int)
 (declare-const last Int)
