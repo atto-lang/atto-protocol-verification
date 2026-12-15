@@ -136,3 +136,79 @@ function witnessTests(){
  return {comparisons:n,examples:4};
 }
 console.log(JSON.stringify({cases:witnessTests(),evidence:'finite_host_model_only'}));
+
+// Peer-indexed extension of the two-role reference. Reliable per-pair FIFO,
+// bounded capacity, no cancellation, fairness, shared mailbox or compiler claim.
+function asyncPeers(roles,capacity,budget){
+ const n=roles.length;
+ if(!Array.isArray(roles)||![2,3].includes(n)||!Number.isInteger(capacity)||capacity<1||capacity>3||!Number.isInteger(budget)||budget<1||budget>10000)throw Error("bounds");
+ let edgeCount=0;
+ for(let i=0;i<n;i++){
+  const m=roles[i];if(!m||typeof m!=="object"||Array.isArray(m)||!Object.hasOwn(m,"s")||Object.keys(m).length>16)throw Error("states");
+  for(const v of Object.values(m)){
+   if(!v||!Array.isArray(v.edges)||(v.done!==undefined&&typeof v.done!=="boolean")||(v.done&&v.edges.length))throw Error("state");
+   edgeCount+=v.edges.length;if(edgeCount>64)throw Error("edge budget");
+   for(const e of v.edges)if(!e||!["send","receive"].includes(e.dir)||!["a","b"].includes(e.msg)||!Number.isInteger(e.peer)||e.peer<0||e.peer>=n||e.peer===i||typeof e.to!=="string"||!Object.hasOwn(m,e.to))throw Error("edge");
+  }
+ }
+ const start=[roles.map(()=> "s"),Array.from({length:n*n},()=>[])],key=JSON.stringify;
+ const seen=new Set([key(start)]),todo=[start],graph=new Map(),terminals=new Set(),deadlocks=[],orphans=[];
+ for(let i=0;i<todo.length;i++){
+  const state=todo[i],[pcs,queues]=state,local=roles.map((m,j)=>m[pcs[j]]),next=[];
+  if(local.every(v=>v.done)){
+   if(queues.some(q=>q.length))orphans.push(state);else terminals.add(key(state));
+  }else{
+   for(let role=0;role<n;role++)for(const e of local[role].edges){
+    const slot=e.dir==="send"?role*n+e.peer:e.peer*n+role,q=queues[slot];
+    if(e.dir==="send"?q.length>=capacity:q[0]!==e.msg)continue;
+    const p=pcs.slice(),qs=queues.map(q=>q.slice());p[role]=e.to;
+    if(e.dir==="send")qs[slot].push(e.msg);else qs[slot].shift();
+    next.push([p,qs]);
+   }
+   if(!next.length)deadlocks.push(state);
+  }
+  graph.set(key(state),new Set(next.map(key)));
+  for(const s of next){const k=key(s);if(!seen.has(k)){
+   if(seen.size===budget)return {status:"unknown",states:seen.size,deadlocks,orphans,complete:terminals.size};
+   seen.add(k);todo.push(s);
+  }}
+ }
+ return {status:"exhausted",states:seen.size,deadlocks,orphans,complete:terminals.size,progress:classifyProgress(graph,terminals),failureWitness:failureWitness(graph,key(start),terminals)};
+}
+function peerTests(){
+ const check=(ok,m)=>{if(!ok)throw Error(m)},e=(dir,peer,msg,to)=>({dir,peer,msg,to}),d={done:true,edges:[]};
+ const a={s:{edges:[e("send",1,"a","w")]},w:{edges:[e("receive",2,"b","d")]},d};
+ const b={s:{edges:[e("receive",0,"a","w")]},w:{edges:[e("send",2,"a","d")]},d};
+ const c={s:{edges:[e("receive",1,"a","w")]},w:{edges:[e("send",0,"b","d")]},d};
+ let z=asyncPeers([a,b,c],1,100);check(z.complete===1&&z.status==="exhausted"&&!z.progress.notGuaranteed.length,"three-role ring");
+ const waiting=Array.from({length:3},(_,i)=>({s:{edges:[e("receive",(i+2)%3,"a","d")]},d}));
+ z=asyncPeers(waiting,1,100);check(z.deadlocks.length===1&&z.failureWitness.kind==="unsuccessful_sink","circular receive");
+ const sending=Array.from({length:3},(_,i)=>({s:{edges:[e("send",(i+1)%3,"a","d")]},d}));
+ z=asyncPeers(sending,1,100);check(z.orphans.length===1&&!z.complete,"orphan ring");
+ // A message from actor 0 cannot satisfy actor 2's receive from actor 1.
+ const wrong=[{s:{edges:[e("send",2,"a","d")]},d},{s:d},{s:{edges:[e("receive",1,"a","d")]},d}];
+ z=asyncPeers(wrong,1,100);check(z.deadlocks.length===1&&!z.complete,"peer identity");
+ const fifo=[{s:{edges:[e("send",2,"a","w")]},w:{edges:[e("send",2,"b","d")]},d},{s:d},{s:{edges:[e("receive",0,"b","d")]},d}];
+ z=asyncPeers(fifo,2,100);check(z.deadlocks.length===1&&!z.complete,"FIFO head");
+ z=asyncPeers([a,b,c],1,1);check(z.status==="unknown"&&!Object.hasOwn(z,"progress")&&!Object.hasOwn(z,"failureWitness"),"budget fail closed");
+ const cyclic=Array.from({length:3},(_,i)=>({s:{edges:[e("send",(i+1)%3,"a","s"),e("receive",(i+2)%3,"a","s")]}}));
+ z=asyncPeers(cyclic,1,100);check(z.status==="exhausted"&&!z.complete&&z.progress.cannotFinish.length===z.states,"no fairness");
+ let rejected=0;for(const args of [[[a,b,c],0,100],[[a],1,100],[[{s:{edges:[e("send",0,"a","s")]}},b,c],1,100],[[{s:{edges:[e("send",3,"a","s")]}},b,c],1,100],[[{s:{edges:[e("send",1,"a","missing")]}},b,c],1,100]])try{asyncPeers(...args)}catch{rejected++}
+ check(rejected===5,"invalid inputs");
+ // Independent prior two-party implementation remains unchanged.
+ // Enumerate one-state loops or one-step terminal transitions, plus immediate done.
+ const choices=[{s:d},...["send","receive"].flatMap(dir=>["a","b"].flatMap(msg=>["s","d"].map(to=>({s:{edges:[{dir,msg,to}]},d}))))];
+ let comparisons=0;
+ const tag=(m,peer)=>Object.fromEntries(Object.entries(m).map(([k,v])=>[k,{...v,edges:v.edges.map(edge=>({...edge,peer}))}]));
+ for(const l of choices)for(const r of choices)for(let cap=1;cap<=3;cap++){
+  const x=asyncProduct(l,r,cap,10000),y=asyncPeers([tag(l,1),tag(r,0)],cap,10000);
+  check(x.status==="exhausted"&&y.status==="exhausted","complete comparison");
+  for(const k of ["states","complete"])check(x[k]===y[k],"two-party "+k);
+  for(const k of ["deadlocks","orphans"])check(x[k].length===y[k].length,"two-party "+k);
+  for(const k of ["cannotFinish","notGuaranteed"])check(x.progress[k].length===y.progress[k].length,"two-party "+k);
+  check(x.failureWitness.kind===y.failureWitness.kind,"two-party witness");
+  comparisons++;
+ }
+ return {cases:12,two_party_comparisons:comparisons};
+}
+console.log(JSON.stringify({peer_product:peerTests(),evidence:"finite_host_model_only"}));
